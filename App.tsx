@@ -1,12 +1,11 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { Image, Animated } from 'react-native';
+import { Animated } from 'react-native';
 import LinearGradient from 'react-native-linear-gradient';
 import * as Animatable from 'react-native-animatable';
 import { useColorScheme } from 'react-native';
 import {
     Alert,
     Linking,
-    Platform,
     StyleSheet,
     Text,
     TouchableOpacity,
@@ -15,32 +14,9 @@ import {
     TextInput,
 } from 'react-native';
 import MapView, { Marker } from 'react-native-maps';
-import { request, PERMISSIONS, RESULTS } from 'react-native-permissions';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import Geolocation from '@react-native-community/geolocation';
 import { gasStations } from './data/gasStations';
-
-// 위치 타입 정의
-type GeoPosition = {
-    coords: {
-        latitude: number;
-        longitude: number;
-        altitude: number | null;
-        accuracy: number;
-        altitudeAccuracy: number | null;
-        heading: number | null;
-        speed: number | null;
-    };
-    timestamp: number;
-};
-
-type GeoError = {
-    code: number;
-    message: string;
-    PERMISSION_DENIED: number;
-    POSITION_UNAVAILABLE: number;
-    TIMEOUT: number;
-};
+import { useLocationTracking } from './hooks/useLocationTracking';
 
 type StationWithDistance = typeof gasStations[0] & {
   distance: number;
@@ -55,8 +31,6 @@ const brandColorMap: Record<string, string> = {
   default: '#888',
 };
 
-const flatListRef = React.useRef<FlatList>(null);
-
 const App = () => {
     const scheme = useColorScheme();
     const isDark = scheme === 'dark';
@@ -66,42 +40,18 @@ const App = () => {
     const [searchKeyword, setSearchKeyword] = useState<string>('');
     const [sortOrder, setSortOrder] = useState<'asc' | 'desc' | null>(null);
     const [showOnlyFavorites, setShowOnlyFavorites] = useState<boolean>(false);
-    const [currentPosition, setCurrentPosition] = useState<{ latitude: number; longitude: number } | null>(null);
-    const [followUserLocation, setFollowUserLocation] = useState(true);
     const [recentSearches, setRecentSearches] = useState<string[]>([]);
-    const mapRef = useRef<MapView>(null);
+    const flatListRef = useRef<FlatList>(null);
     const [panelAnim] = useState(new Animated.Value(0));
+    const {
+        currentPosition,
+        followUserLocation,
+        setFollowUserLocation,
+        mapRef,
+        moveMapTo,
+    } = useLocationTracking();
 
     useEffect(() => {
-        const requestLocationPermission = async () => {
-            const permission = Platform.select({
-                ios: PERMISSIONS.IOS.LOCATION_WHEN_IN_USE,
-                android: PERMISSIONS.ANDROID.ACCESS_FINE_LOCATION,
-            });
-            if (!permission) return;
-            const result = await request(permission);
-            if (result === RESULTS.GRANTED) {
-                console.log('✅ 위치 권한 허용됨');
-                Geolocation.getCurrentPosition(
-                    (position: GeoPosition) => {
-                        setCurrentPosition({
-                            latitude: position.coords.latitude,
-                            longitude: position.coords.longitude,
-                        });
-                    },
-                    (error: GeoError) => {
-                        console.warn('위치 가져오기 실패:', error);
-                    },
-                    { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 }
-                );
-            } else {
-                Alert.alert('위치 권한 필요', '주변 주유소를 표시하려면 위치 권한이 필요합니다.', [
-                    { text: '취소', style: 'cancel' },
-                    { text: '설정 열기', onPress: () => Linking.openSettings() },
-                ]);
-            }
-        };
-        void requestLocationPermission();
         void loadFavorites();
         void loadRecentSearches();
         void loadPersistedState();
@@ -121,49 +71,6 @@ const App = () => {
         if (favoritesOnly === 'true') setShowOnlyFavorites(true);
         if (keyword) setSearchKeyword(keyword);
     };
-
-    // 10초마다 현재 위치 갱신 (거리 갱신용, 따라가기와 별개)
-    useEffect(() => {
-        const interval = setInterval(() => {
-            Geolocation.getCurrentPosition(
-                (position: GeoPosition) => {
-                    setCurrentPosition({
-                        latitude: position.coords.latitude,
-                        longitude: position.coords.longitude,
-                    });
-                },
-                (error: GeoError) => {
-                    console.warn('거리 갱신 실패:', error);
-                },
-                { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 }
-            );
-        }, 10000); // 10초 간격
-
-        return () => clearInterval(interval);
-    }, []);
-
-    useEffect(() => {
-        if (!followUserLocation) return;
-
-        const watchId = Geolocation.watchPosition(
-            (position: GeoPosition) => {
-                const { latitude, longitude } = position.coords;
-                setCurrentPosition({ latitude, longitude });
-                if (mapRef.current) {
-                    mapRef.current.animateToRegion({
-                        latitude,
-                        longitude,
-                        latitudeDelta: 0.02,
-                        longitudeDelta: 0.02,
-                    });
-                }
-            },
-            (error: GeoError) => console.error('위치 추적 실패:', error),
-            { enableHighAccuracy: true, distanceFilter: 10 }
-        );
-
-        return () => Geolocation.clearWatch(watchId);
-    }, [followUserLocation]);
 
     const openGoogleMaps = (latitude: number, longitude: number, name: string) => {
         const url = `https://www.google.com/maps/dir/?api=1&destination=${latitude},${longitude}&destination_place_id=${encodeURIComponent(
@@ -241,18 +148,13 @@ const App = () => {
 
         if (nearest) {
             setSelectedStation(nearest);
-            mapRef.current?.animateToRegion({
-                latitude: nearest.latitude,
-                longitude: nearest.longitude,
-                latitudeDelta: 0.01,
-                longitudeDelta: 0.01,
-            });
+            moveMapTo({ latitude: nearest.latitude, longitude: nearest.longitude }, 0.01);
             const index = filteredStations.findIndex((s: StationWithDistance) => s.id === nearest.id);
             if (flatListRef.current && index !== -1) {
                 flatListRef.current.scrollToIndex({ index, animated: true });
             }
         }
-    }, [currentPosition, selectedStation, selectedFuel, searchKeyword, showOnlyFavorites, sortOrder, favorites]);
+    }, [currentPosition, selectedStation, selectedFuel, searchKeyword, showOnlyFavorites, sortOrder, favorites, moveMapTo]);
 
     // 상세정보 패널 슬라이드 애니메이션
     useEffect(() => {
@@ -297,11 +199,7 @@ const App = () => {
                                 flatListRef.current.scrollToIndex({ index, animated: true });
                             }
                         }}
-                        image={
-                            selectedStation?.id === station.id
-                                ? require('./assets/selected-marker.png')
-                                : require('./assets/marker.png')
-                        }
+                        pinColor={selectedStation?.id === station.id ? '#007AFF' : '#E53935'}
                     />
                 ))}
             </MapView>
@@ -321,12 +219,7 @@ const App = () => {
                     <TouchableOpacity
                       onPress={() => {
                         setSelectedStation(item);
-                        mapRef.current?.animateToRegion({
-                          latitude: item.latitude,
-                          longitude: item.longitude,
-                          latitudeDelta: 0.01,
-                          longitudeDelta: 0.01,
-                        });
+                        moveMapTo({ latitude: item.latitude, longitude: item.longitude }, 0.01);
                       }}
                       style={{ marginHorizontal: 12, marginVertical: 6 }}
                     >
@@ -350,16 +243,6 @@ const App = () => {
                               borderRadius: 2,
                               marginRight: 10,
                             }} />
-                            <Image
-                              source={
-                                item.brand === 'ENEOS'
-                                  ? require('./assets/logos/eneos.png')
-                                  : item.brand === 'Idemitsu'
-                                  ? require('./assets/logos/idemitsu.png')
-                                  : require('./assets/logos/default.png')
-                              }
-                              style={{ width: 20, height: 20, marginRight: 6 }}
-                            />
                             <Text style={[styles.stationItemTitle, { color: isDark ? '#fff' : '#000' }]}>{item.name}</Text>
                           </View>
                           <Text style={[styles.stationItemDistance, { color: '#4A90E2' }]}>
