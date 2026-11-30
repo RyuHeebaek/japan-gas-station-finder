@@ -5,25 +5,23 @@ import { PERMISSIONS, RESULTS, request } from 'react-native-permissions';
 import Geolocation, {
   type GeolocationResponse,
 } from '@react-native-community/geolocation';
+import type { GeoError, GeoPosition } from '../types/station';
 
-export type Coordinates = {
-  latitude: number;
-  longitude: number;
-};
+export type Coordinates = GeoPosition;
 
 const DEFAULT_REGION_DELTA = 0.02;
 
 export function useLocationTracking() {
-  const [currentPosition, setCurrentPosition] = useState<Coordinates | null>(
+  const [currentPosition, setCurrentPosition] = useState<GeoPosition | null>(
     null,
   );
   const [followUserLocation, setFollowUserLocation] = useState(true);
   const mapRef = useRef<MapView>(null);
   const followRef = useRef(followUserLocation);
-  const lastPositionRef = useRef<Coordinates | null>(null);
+  const lastPositionRef = useRef<GeoPosition | null>(null);
 
   const moveMapTo = useCallback(
-    (coords: Coordinates, delta: number = DEFAULT_REGION_DELTA) => {
+    (coords: GeoPosition, delta: number = DEFAULT_REGION_DELTA) => {
       mapRef.current?.animateToRegion({
         latitude: coords.latitude,
         longitude: coords.longitude,
@@ -51,7 +49,7 @@ export function useLocationTracking() {
       if (isCancelled) {
         return;
       }
-      const next: Coordinates = {
+      const next: GeoPosition = {
         latitude: position.coords.latitude,
         longitude: position.coords.longitude,
       };
@@ -102,7 +100,7 @@ export function useLocationTracking() {
             applyPosition(position);
           }
         },
-        error => {
+        (error: GeoError) => {
           console.warn('위치 가져오기 실패:', error);
         },
         { enableHighAccuracy: true, timeout: 15000, maximumAge: 10000 },
@@ -113,7 +111,7 @@ export function useLocationTracking() {
           hasWatchUpdate = true;
           applyPosition(position);
         },
-        error => {
+        (error: GeoError) => {
           console.error('위치 추적 실패:', error);
         },
         {
