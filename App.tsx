@@ -99,8 +99,9 @@ const App = () => {
     };
 
     const saveRecentSearch = async (keyword: string) => {
-        if (!keyword.trim()) return;
-        const updated = [keyword, ...recentSearches.filter((k) => k !== keyword)].slice(0, 5);
+        const trimmed = keyword.trim();
+        if (!trimmed) return;
+        const updated = [trimmed, ...recentSearches.filter((k) => k !== trimmed)].slice(0, 5);
         setRecentSearches(updated);
         await AsyncStorage.setItem('RECENT_SEARCHES', JSON.stringify(updated));
     };
@@ -373,11 +374,14 @@ const App = () => {
                 ]}
                 placeholder="주유소 이름 검색"
                 placeholderTextColor={isDark ? '#aaa' : '#888'}
+                returnKeyType="search"
                 value={searchKeyword}
                 onChangeText={(text) => {
                     setSearchKeyword(text);
                     AsyncStorage.setItem('SEARCH_KEYWORD', text);
-                    saveRecentSearch(text);
+                }}
+                onSubmitEditing={(e) => {
+                    saveRecentSearch(e?.nativeEvent?.text ?? searchKeyword);
                 }}
             />
 
@@ -396,7 +400,15 @@ const App = () => {
                     elevation: 3,
                 }}>
                     {gasStations.filter(s => s.name.includes(searchKeyword)).slice(0, 5).map(s => (
-                        <TouchableOpacity key={s.id} onPress={() => setSearchKeyword(s.name)} style={{ paddingVertical: 4 }}>
+                        <TouchableOpacity
+                            key={s.id}
+                            onPress={() => {
+                                setSearchKeyword(s.name);
+                                AsyncStorage.setItem('SEARCH_KEYWORD', s.name);
+                                saveRecentSearch(s.name);
+                            }}
+                            style={{ paddingVertical: 4 }}
+                        >
                             <Text style={{ color: isDark ? '#fff' : '#000' }}>{s.name}</Text>
                         </TouchableOpacity>
                     ))}
@@ -404,32 +416,48 @@ const App = () => {
             )}
 
             {recentSearches.length > 0 && (
-                <View style={{ position: 'absolute', top: 160, left: 20, right: 20, flexDirection: 'row', flexWrap: 'wrap' }}>
-                    {recentSearches.map((keyword: string) => (
-                        <TouchableOpacity
-                            key={keyword}
-                            onPress={() => setSearchKeyword(keyword)}
-                            style={{
-                                backgroundColor: searchKeyword === keyword ? (isDark ? '#225577' : '#cce5ff') : (isDark ? '#222' : '#eee'),
-                                paddingVertical: 4,
-                                paddingHorizontal: 10,
-                                borderRadius: 14,
-                                marginRight: 6,
-                                marginBottom: 6,
-                                flexDirection: 'row',
-                                alignItems: 'center',
-                            }}
-                        >
-                            <Text style={{ marginRight: 6, color: isDark ? '#fff' : '#000' }}>{keyword}</Text>
-                            <TouchableOpacity onPress={() => {
-                                const updated = recentSearches.filter(k => k !== keyword);
-                                setRecentSearches(updated);
-                                AsyncStorage.setItem('RECENT_SEARCHES', JSON.stringify(updated));
-                            }}>
-                                <Text style={{ color: '#888' }}>✕</Text>
-                            </TouchableOpacity>
-                        </TouchableOpacity>
-                    ))}
+                <View style={styles.recentSearchesContainer}>
+                    {recentSearches.map((keyword: string) => {
+                        const isSelected = searchKeyword === keyword;
+                        const chipBgStyle = isSelected
+                            ? isDark
+                                ? styles.recentChipSelectedDark
+                                : styles.recentChipSelectedLight
+                            : isDark
+                                ? styles.recentChipDark
+                                : styles.recentChipLight;
+                        return (
+                            <View key={keyword} style={[styles.recentChip, chipBgStyle]}>
+                                <TouchableOpacity
+                                    onPress={() => {
+                                        setSearchKeyword(keyword);
+                                        AsyncStorage.setItem('SEARCH_KEYWORD', keyword);
+                                        saveRecentSearch(keyword);
+                                    }}
+                                    style={styles.recentChipKeywordButton}
+                                    accessibilityRole="button"
+                                    accessibilityLabel={`${keyword} 검색`}
+                                >
+                                    <Text style={isDark ? styles.recentChipTextDark : styles.recentChipTextLight}>
+                                        {keyword}
+                                    </Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity
+                                    onPress={() => {
+                                        const updated = recentSearches.filter(k => k !== keyword);
+                                        setRecentSearches(updated);
+                                        AsyncStorage.setItem('RECENT_SEARCHES', JSON.stringify(updated));
+                                    }}
+                                    style={styles.recentChipDeleteButton}
+                                    hitSlop={{ top: 6, bottom: 6, left: 0, right: 6 }}
+                                    accessibilityRole="button"
+                                    accessibilityLabel={`${keyword} 삭제`}
+                                >
+                                    <Text style={styles.recentChipDeleteText}>✕</Text>
+                                </TouchableOpacity>
+                            </View>
+                        );
+                    })}
                 </View>
             )}
 
@@ -613,6 +641,52 @@ const styles = StyleSheet.create({
         color: '#4A90E2',
         fontSize: 13,
         fontWeight: '500',
+    },
+    recentSearchesContainer: {
+        position: 'absolute',
+        top: 160,
+        left: 20,
+        right: 20,
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+    },
+    recentChip: {
+        borderRadius: 14,
+        marginRight: 6,
+        marginBottom: 6,
+        flexDirection: 'row',
+        alignItems: 'center',
+    },
+    recentChipLight: {
+        backgroundColor: '#eee',
+    },
+    recentChipDark: {
+        backgroundColor: '#222',
+    },
+    recentChipSelectedLight: {
+        backgroundColor: '#cce5ff',
+    },
+    recentChipSelectedDark: {
+        backgroundColor: '#225577',
+    },
+    recentChipKeywordButton: {
+        paddingVertical: 4,
+        paddingLeft: 10,
+        paddingRight: 6,
+    },
+    recentChipDeleteButton: {
+        paddingVertical: 4,
+        paddingLeft: 4,
+        paddingRight: 10,
+    },
+    recentChipTextDark: {
+        color: '#fff',
+    },
+    recentChipTextLight: {
+        color: '#000',
+    },
+    recentChipDeleteText: {
+        color: '#888',
     },
 });
 
