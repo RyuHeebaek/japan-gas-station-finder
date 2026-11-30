@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useMemo, useState, useRef } from 'react';
 import { Animated } from 'react-native';
 import LinearGradient from 'react-native-linear-gradient';
 import * as Animatable from 'react-native-animatable';
@@ -17,18 +17,10 @@ import MapView, { Marker } from 'react-native-maps';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { gasStations } from './data/gasStations';
 import { useLocationTracking } from './hooks/useLocationTracking';
+import { calculateDistanceKm } from './utils/distance';
 
-type StationWithDistance = typeof gasStations[0] & {
-  distance: number;
-  address?: string;
-  brand?: string;
-};
-
-
-const brandColorMap: Record<string, string> = {
-  ENEOS: '#f37021',
-  Idemitsu: '#d71920',
-  default: '#888',
+type StationWithDistance = (typeof gasStations)[number] & {
+    distance: number;
 };
 
 const App = () => {
@@ -42,6 +34,7 @@ const App = () => {
     const [showOnlyFavorites, setShowOnlyFavorites] = useState<boolean>(false);
     const [recentSearches, setRecentSearches] = useState<string[]>([]);
     const flatListRef = useRef<FlatList>(null);
+    const hasAutoSelectedRef = useRef(false);
     const [panelAnim] = useState(new Animated.Value(0));
     const {
         currentPosition,
@@ -113,48 +106,44 @@ const App = () => {
     };
 
     // Filter and sort stations according to UI state (for rendering)
-    const filteredStations = gasStations
-        .map(({ id, name, latitude, longitude, fuelType, price }) => {
-            const distance = currentPosition
-                ? Math.sqrt(
-                    Math.pow(currentPosition.latitude - latitude, 2) +
-                    Math.pow(currentPosition.longitude - longitude, 2)
-                )
-                : 0;
-            return {
-                id,
-                name,
-                latitude,
-                longitude,
-                fuelType,
-                price,
-                distance,
-            };
-        })
-        .filter((station) => selectedFuel === '전체' || station.fuelType === selectedFuel)
-        .filter((station) => station.name.includes(searchKeyword))
-        .filter((station) => (showOnlyFavorites ? favorites.includes(station.id) : true))
-        .sort((a, b) => {
-            if (sortOrder === 'asc') return a.price - b.price;
-            if (sortOrder === 'desc') return b.price - a.price;
-            return a.distance - b.distance;
-        });
+    const filteredStations = useMemo<StationWithDistance[]>(
+        () =>
+            gasStations
+                .map((station) => ({
+                    ...station,
+                    distance: currentPosition
+                        ? calculateDistanceKm(currentPosition, station)
+                        : 0,
+                }))
+                .filter((station) => selectedFuel === '전체' || station.fuelType === selectedFuel)
+                .filter((station) => station.name.includes(searchKeyword))
+                .filter((station) => (showOnlyFavorites ? favorites.includes(station.id) : true))
+                .sort((a, b) => {
+                    if (sortOrder === 'asc') return a.price - b.price;
+                    if (sortOrder === 'desc') return b.price - a.price;
+                    return a.distance - b.distance;
+                }),
+        [currentPosition, selectedFuel, searchKeyword, showOnlyFavorites, favorites, sortOrder],
+    );
 
-    // Auto-select nearest station when position or stations change
+    // Auto-select nearest station once on initial position acquisition
     useEffect(() => {
-        if (!currentPosition || selectedStation || gasStations.length === 0) return;
+        if (!currentPosition || hasAutoSelectedRef.current) return;
+        hasAutoSelectedRef.current = true;
 
-        const nearest = filteredStations[0];
+        if (filteredStations.length === 0) return;
 
-        if (nearest) {
-            setSelectedStation(nearest);
-            moveMapTo({ latitude: nearest.latitude, longitude: nearest.longitude }, 0.01);
-            const index = filteredStations.findIndex((s: StationWithDistance) => s.id === nearest.id);
-            if (flatListRef.current && index !== -1) {
-                flatListRef.current.scrollToIndex({ index, animated: true });
-            }
+        const nearest = filteredStations.reduce((closest, station) =>
+            station.distance < closest.distance ? station : closest,
+        );
+
+        setSelectedStation(nearest);
+        moveMapTo({ latitude: nearest.latitude, longitude: nearest.longitude }, 0.01);
+        const index = filteredStations.findIndex((s: StationWithDistance) => s.id === nearest.id);
+        if (flatListRef.current && index !== -1) {
+            flatListRef.current.scrollToIndex({ index, animated: true });
         }
-    }, [currentPosition, selectedStation, selectedFuel, searchKeyword, showOnlyFavorites, sortOrder, favorites, moveMapTo]);
+    }, [currentPosition, filteredStations, moveMapTo]);
 
     // 상세정보 패널 슬라이드 애니메이션
     useEffect(() => {
@@ -192,6 +181,7 @@ const App = () => {
                         title={station.name}
                         description={`${station.fuelType}: ¥${station.price}`}
                         onPress={() => {
+                            hasAutoSelectedRef.current = true;
                             setSelectedStation(station);
                             // Scroll to the matching FlatList item
                             const index = filteredStations.findIndex((s: StationWithDistance) => s.id === station.id);
@@ -218,6 +208,7 @@ const App = () => {
                   >
                     <TouchableOpacity
                       onPress={() => {
+                        hasAutoSelectedRef.current = true;
                         setSelectedStation(item);
                         moveMapTo({ latitude: item.latitude, longitude: item.longitude }, 0.01);
                       }}
@@ -235,18 +226,9 @@ const App = () => {
                         ]}
                       >
                         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                            <View style={{
-                              width: 6,
-                              height: '100%',
-                              backgroundColor: brandColorMap[item.brand ?? 'default'],
-                              borderRadius: 2,
-                              marginRight: 10,
-                            }} />
-                            <Text style={[styles.stationItemTitle, { color: isDark ? '#fff' : '#000' }]}>{item.name}</Text>
-                          </View>
+                          <Text style={[styles.stationItemTitle, { color: isDark ? '#fff' : '#000' }]}>{item.name}</Text>
                           <Text style={[styles.stationItemDistance, { color: '#4A90E2' }]}>
-                            📍 {(item.distance * 111).toFixed(2)} km
+                            📍 {item.distance.toFixed(2)} km
                           </Text>
                         </View>
                         <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 4 }}>
@@ -475,13 +457,8 @@ const App = () => {
                         <Text style={{ marginBottom: 4, color: isDark ? '#fff' : '#000' }}>
                             {selectedStation.fuelType} - ¥{selectedStation.price}
                         </Text>
-                        {selectedStation.address && (
-                            <Text style={{ fontSize: 13, color: isDark ? '#aaa' : '#666', marginBottom: 4 }}>
-                                🏠 {selectedStation.address}
-                            </Text>
-                        )}
                         <Text style={{ fontSize: 13, color: isDark ? '#aaa' : '#666' }}>
-                            📍 {(selectedStation.distance * 111).toFixed(2)} km 거리
+                            📍 {selectedStation.distance.toFixed(2)} km 거리
                         </Text>
                         <TouchableOpacity
                             style={styles.directionsButton}
