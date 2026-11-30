@@ -5,7 +5,7 @@ import { request, RESULTS } from 'react-native-permissions';
 import Geolocation, {
   type GeolocationResponse,
 } from '@react-native-community/geolocation';
-import { useLocationTracking } from '../hooks/useLocationTracking';
+import { useLocationTracking } from '../src/services/location';
 
 jest.mock('react-native-permissions', () => ({
   PERMISSIONS: {

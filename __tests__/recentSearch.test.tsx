@@ -43,7 +43,7 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
   multiRemove: jest.fn(),
 }));
 
-jest.mock('../hooks/useLocationTracking', () => ({
+jest.mock('../src/services/location', () => ({
   useLocationTracking: () => ({
     currentPosition: null,
     followUserLocation: true,

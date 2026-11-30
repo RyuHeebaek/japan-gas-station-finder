@@ -1,11 +1,11 @@
-import type { Coordinates } from '../hooks/useLocationTracking';
+import type { GeoPosition } from '../types/station';
 
 const EARTH_RADIUS_KM = 6371;
 const DEG_TO_RAD = Math.PI / 180;
 
 export function calculateDistanceKm(
-  from: Coordinates,
-  to: Coordinates,
+  from: GeoPosition,
+  to: GeoPosition,
 ): number {
   const dLat = (to.latitude - from.latitude) * DEG_TO_RAD;
   const dLon = (to.longitude - from.longitude) * DEG_TO_RAD;
